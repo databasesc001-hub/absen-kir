@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Absen KIR</title>
+<style>
+  body{margin:0 auto;max-width:480px;padding:16px;font:20px/1.4 Consolas,monospace;background:#000;color:#c0c0c0}
+  input,select,button{display:block;width:100%;box-sizing:border-box;margin-bottom:10px;padding:10px;font:inherit;background:#000;color:#fff;border:1px solid #c0c0c0}
+  button{background:#0000aa;border:3px double #fff}
+  #pesan{color:#ff5}
+</style>
+</head>
+<body>
+<h1>C:\ABSEN&gt;</h1>
+<p id="pesan" role="status"></p>
+<div id="langkah1">
+  <input id="kode" inputmode="numeric" placeholder="Kode hari ini">
+  <button onclick="lanjut()">Lanjut</button>
+</div>
+<div id="langkah2" hidden>
+  <select id="nama" onchange="batal()"></select>
+  <button id="hadir" onclick="hadir()">Hadir</button>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+// Ganti dengan URL Web app milikmu (berakhiran /exec)
+const API = 'https://script.google.com/macros/s/AKfycbzj_7N08Qs4m72A6qN9l-mqfvXr-uRknJj47LBEgSbXCVXrYyzHiIMfzmxDhpX4z1_h/exec';
+async function panggil(fn, args, sukses) {
+  $('pesan').textContent = 'Memproses…';
+  try {
+    const r = await fetch(API, {method: 'POST', credentials: 'omit', body: JSON.stringify({fn, args})});
+    const h = await r.json();
+    if (h.error) throw new Error(h.error);
+    sukses(h.data);
+  } catch (e) {
+    $('pesan').textContent = e.message;
+    $('hadir').disabled = false;
+  }
+}
+function lanjut() {
+  panggil('namaAbsen', [$('kode').value], list => {
+    $('nama').replaceChildren(new Option('Pilih namamu', ''), ...list.map(([n, k]) => new Option(n + ' (' + k + ')', n)));
+    $('langkah1').hidden = true; $('langkah2').hidden = false; $('pesan').textContent = '';
+  });
+}
+let yakin = false;
+function batal() { yakin = false; $('hadir').textContent = 'Hadir'; $('pesan').textContent = ''; }
+function hadir() {
+  const nama = $('nama').value;
+  if (!nama) return $('pesan').textContent = 'Pilih namamu dulu.';
+  if (!yakin) {
+    yakin = true;
+    $('pesan').textContent = 'Kamu yakin ini namamu? Kalau salah, pilih ulang.';
+    $('hadir').textContent = 'Ya, saya ' + $('nama').selectedOptions[0].text;
+    return;
+  }
+  $('hadir').disabled = true;
+  panggil('absenMandiri', [$('kode').value, nama], () => {
+    $('langkah2').hidden = true; $('pesan').textContent = 'Terima kasih, ' + nama + '. Kehadiranmu tercatat.';
+  });
+}
+</script>
+</body>
+</html>
