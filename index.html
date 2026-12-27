@@ -27,6 +27,7 @@
   <button id="hadir" onclick="hadir()">Hadir</button>
 </div>
 <script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')
 const $ = id => document.getElementById(id);
 // Ganti dengan URL Web app milikmu (berakhiran /exec)
 const API = 'https://script.google.com/macros/s/AKfycbzj_7N08Qs4m72A6qN9l-mqfvXr-uRknJj47LBEgSbXCVXrYyzHiIMfzmxDhpX4z1_h/exec';
