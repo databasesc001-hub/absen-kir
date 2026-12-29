@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>KIR Admin 154</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+  body{margin:0 auto;max-width:600px;padding:16px;font:21px/1.3 VT323,Consolas,monospace;background:#000;color:#c0c0c0}
+  h1,h2{margin:0 0 12px;font-weight:400;color:#fff}
+  h1::after{content:"_";animation:kedip 1s steps(1) infinite}
+  @keyframes kedip{50%{opacity:0}}
+  @media (prefers-reduced-motion:reduce){h1::after{animation:none}}
+  nav{display:flex;flex-wrap:wrap;background:#c0c0c0;margin-bottom:12px}
+  input,select,button,textarea{font:inherit;padding:6px 8px;box-sizing:border-box;border-radius:0;background:#000;color:#fff;border:1px solid #c0c0c0;color-scheme:dark}
+  button{background:#0000aa;border:3px double #fff;cursor:pointer}
+  nav button{flex:1;background:#c0c0c0;color:#000;border:0}
+  nav button.aktif{background:#000;color:#fff}
+  :focus-visible{outline:2px solid #ff5}
+  .isi>textarea,.isi>input,.isi>select,.isi>button{width:100%;margin-bottom:8px}
+  .baris{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed #555}
+  .baris input{width:90px}
+  #pesan{min-height:28px;color:#ff5}
+</style>
+</head>
+<body>
+<h1>C:\KIR154&gt;</h1>
+<div id="pesan" role="status"></div>
+<div id="masuk" class="isi"><input id="pin" type="password" placeholder="PIN pengurus"><button onclick="login()">Masuk</button></div>
+<div id="app" hidden><nav id="nav"></nav><div id="isi" class="isi"></div></div>
+<script>
+// Ganti dengan URL Web app milikmu (berakhiran /exec)
+const API = 'https://script.google.com/macros/s/AKfycbwgYdYXiAljk5VsA2YV7Wf1GQd5IPKu2z1LnexspaJ-XzjoOJ5O0G44GYhz5nuuHrcB/exec';
+// Meniru google.script.run agar kode di bawah tetap sama, tapi lewat internet biasa
+function runner(ok, gagal) {
+  return new Proxy({}, {get: (_, fn) => {
+    if (fn === 'withSuccessHandler') return f => runner(f, gagal);
+    if (fn === 'withFailureHandler') return f => runner(ok, f);
+    return (...args) => fetch(API, {method: 'POST', credentials: 'omit', body: JSON.stringify({fn, args})})
+      .then(r => r.json())
+      .then(h => { if (h.error) throw new Error(h.error); if (ok) ok(h.data); })
+      .catch(e => { if (gagal) gagal(e); });
+  }});
+}
+const google = {script: {run: runner(null, null)}};
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+let pin, data, tab = 'Absensi';
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...anak) => { const e = Object.assign(document.createElement(tag), props); e.append(...anak); return e; };
+const pilih = (opsi, nilai) => { const s = el('select', {}, ...opsi.map(o => el('option', {value: o[0], textContent: o[1]}))); if (nilai !== undefined) s.value = nilai; return s; };
+const input = (type, placeholder = '') => el('input', {type, placeholder});
+const tombol = (teks, onclick) => el('button', {textContent: teks, onclick});
+const hariIni = () => new Date().toLocaleDateString('en-CA');
+
+function server(fn, args, sukses) {
+  $('pesan').textContent = 'Memproses…';
+  google.script.run
+    .withSuccessHandler(d => { data = d; $('pesan').textContent = sukses; gambar(); })
+    .withFailureHandler(e => $('pesan').textContent = e.message)[fn](...args);
+}
+function login() { pin = $('pin').value; server('ambil', [pin], ''); }
+const kirim = (jenis, d) => server('kirim', [pin, jenis, d], 'Tersimpan.');
+const hapusBtn = (jenis, i, kunci) => {
+  const b = tombol('Hapus', () => {
+    if (b.dataset.y) return server('hapus', [pin, jenis, i, kunci], 'Terhapus.');
+    b.dataset.y = 1; b.textContent = 'Yakin?';
+    setTimeout(() => { b.dataset.y = ''; b.textContent = 'Hapus'; }, 4000);
+  });
+  return b;
+};
+
+function gambar() {
+  $('masuk').hidden = true; $('app').hidden = false;
+  $('nav').replaceChildren(...['Absensi', 'Kas', 'Tugas', 'Rekap', 'Foto', 'Laporan', 'Profil'].map(t =>
+    el('button', {textContent: t, className: t === tab ? 'aktif' : '', onclick: () => { tab = t; gambar(); }})));
+  $('isi').replaceChildren();
+  ({Absensi, Kas, Tugas, Rekap, Foto, Laporan, Profil})[tab]((...x) => $('isi').append(...x));
+}
+const baris = (kiri, kanan) => el('div', {className: 'baris'}, el('span', {textContent: kiri}), kanan);
+
+function Absensi(tambah) {
+  const tgl = input('date'); tgl.value = hariIni();
+  const daftar = el('div'), ortu = el('div');
+  const nomor = x => { let d = String(x).replace(/\D/g, ''); if (d[0] === '0') d = '62' + d.slice(1); else if (d[0] === '8') d = '62' + d; return d.length >= 10 ? d : ''; };
+  const kata = {H: 'hadir', I: 'izin', S: 'sakit', A: 'tidak hadir tanpa keterangan'};
+  const isiOrtu = () => {
+    const item = data.Anggota.map(a => {
+      const r = data.Absensi.find(x => x[0] === tgl.value && x[1] === a[0]), wa = nomor(a[2] || '');
+      if (!r || !wa) return null;
+      const teks = 'Yth. Orang tua/wali ' + a[0] + '. Ananda ' + a[0] + ' (' + a[1] + ') ' + kata[r[2]] + ' pada kegiatan ekskul KIR tanggal ' + tgl.value + '.';
+      return baris(a[0] + ': ' + kata[r[2]], el('a', {href: 'https://wa.me/' + wa + '?text=' + encodeURIComponent(teks), target: '_blank', rel: 'noopener',
+        textContent: 'Kirim WA', style: 'color:#ff5', onclick: e => { e.target.textContent = 'Terkirim ✓'; }}));
+    }).filter(Boolean);
+    ortu.replaceChildren(...(item.length ? [el('h2', {textContent: 'Kirim ke orang tua'}), ...item] : []));
+  };
+  let isian = [];
+  const isi = () => {
+    isiOrtu();
+    isian = data.Anggota.map(a => {
+      const lama = data.Absensi.find(r => r[0] === tgl.value && r[1] === a[0]);
+      return [a[0], pilih([['','Belum absen'],['H','Hadir'],['I','Izin'],['S','Sakit'],['A','Alpa']], lama ? lama[2] : '')];
+    });
+    daftar.replaceChildren(...isian.map((x, i) => baris(x[0] + ' (' + data.Anggota[i][1] + ')', x[1])));
+  };
+  tgl.onchange = isi; isi();
+  tambah(tgl, daftar, ortu, tombol('Simpan absensi', () => kirim('absensi', {tanggal: tgl.value, list: isian.filter(x => x[1].value).map(x => [x[0], x[1].value])})));
+  const isiKosong = s => isian.forEach(x => { if (!x[1].value) x[1].value = s; });
+  const info = el('h2');
+  tambah(tombol('Isi yang kosong: Hadir', () => isiKosong('H')), tombol('Isi yang kosong: Alpa', () => isiKosong('A')),
+    tombol('Muat ulang data', () => server('ambil', [pin], '')),
+    tombol('Buka absen QR', () => google.script.run.withSuccessHandler(k => info.textContent = 'Kode: ' + k)
+      .withFailureHandler(e => info.textContent = e.message).bukaAbsen(pin)), info);
+  if (!data.Anggota.length) tambah(el('p', {textContent: 'Belum ada anggota. Tambahkan di tab Rekap.'}));
+}
+
+function Kas(tambah) {
+  const saldo = data.Kas.reduce((s, r) => s + r[2] - r[3], 0);
+  const tgl = input('date'); tgl.value = hariIni();
+  const arah = pilih([['masuk','Pemasukan'],['keluar','Pengeluaran']]);
+  const nama = pilih([['','Tanpa nama'], ...data.Anggota.map(a => [a[0], a[0]])]);
+  const jml = input('number', 'Jumlah (Rp)'), ket = input('text', 'Keterangan');
+  let edit = -1;
+  const simpan = tombol('Simpan kas', () => {
+    const d = {tanggal: tgl.value, arah: arah.value, nama: nama.value, jumlah: jml.value, ket: ket.value};
+    if (edit < 0) return kirim('kas', d);
+    const r = data.Kas[edit];
+    server('ubah', [pin, 'kas', edit, [r[0], r[1]], d], 'Tersimpan.');
+  });
+  const batal = tombol('Batal edit', gambar); batal.hidden = true;
+  tambah(el('h2', {textContent: 'Saldo Rp' + saldo.toLocaleString('id-ID')}), tgl, arah, nama, jml, ket,
+    simpan, el('div', {}, batal),
+    ...data.Kas.map((r, i) => [r, i]).slice(-10).reverse().map(([r, i]) => baris([r[0], r[1], r[4]].filter(Boolean).join(', '),
+      el('span', {}, (r[2] ? '+' + r[2].toLocaleString('id-ID') : '−' + r[3].toLocaleString('id-ID')) + ' ',
+        tombol('Edit', () => { edit = i; tgl.value = r[0]; arah.value = r[2] ? 'masuk' : 'keluar'; nama.value = r[1]; jml.value = r[2] || r[3]; ket.value = r[4]; simpan.textContent = 'Simpan perubahan'; batal.hidden = false; scrollTo(0, 0); }),
+        hapusBtn('kas', i, [r[0], r[1]])))));
+}
+
+function Tugas(tambah) {
+  const judul = input('text', 'Judul tugas baru'), tenggat = input('date');
+  const sel = pilih(data.Tugas.map(t => [t[0], t[0] + (t[1] ? ' (tenggat ' + t[1] + ')' : '')]));
+  const daftar = el('div');
+  let isian = [];
+  const isi = () => {
+    isian = data.Anggota.map(a => {
+      const n = input('number', '0–100');
+      const lama = data.Nilai.find(r => r[0] === sel.value && r[1] === a[0]);
+      n.value = lama ? lama[2] : '';
+      return [a[0], n];
+    });
+    daftar.replaceChildren(...isian.map(x => baris(x[0], x[1])));
+  };
+  sel.onchange = isi; isi();
+  tambah(judul, tenggat, tombol('Tambah tugas', () => kirim('tugas', {judul: judul.value, tenggat: tenggat.value})),
+    sel, daftar, tombol('Simpan nilai', () => kirim('nilai', {judul: sel.value, list: isian.filter(x => x[1].value !== '').map(x => [x[0], x[1].value])})));
+}
+
+function Rekap(tambah) {
+  const nama = input('text', 'Nama anggota'), kelas = input('text', 'Kelas'), wa = input('tel', 'No. WA orang tua (08xx)');
+  tambah(nama, kelas, wa, tombol('Tambah / ubah anggota', () => kirim('anggota', {nama: nama.value, kelas: kelas.value, wa: wa.value})));
+  data.Anggota.forEach(([n, k], i) => {
+    const absen = data.Absensi.filter(r => r[1] === n);
+    const hadir = absen.length ? absen.filter(r => r[2] === 'H').length / absen.length * 100 : 0;
+    const total = data.Nilai.filter(r => r[1] === n).reduce((s, r) => s + Number(r[2]), 0);
+    const tugas = data.Tugas.length ? total / data.Tugas.length : 0;
+    // Bobot nilai akhir: ubah di sini
+    const akhir = tugas * 0.6 + hadir * 0.4;
+    tambah(baris(n + ' (' + k + '), hadir ' + Math.round(hadir) + '%', el('span', {}, el('strong', {textContent: Math.round(akhir)}), ' ', hapusBtn('anggota', i, [n, k]))));
+  });
+}
+function Foto(tambah) {
+  const judul = input('text', 'Nama kegiatan'), file = input('file'), galeri = el('div');
+  file.accept = 'image/*';
+  const pesan = t => $('pesan').textContent = t;
+  const panggil = (fn, args, sukses) => {
+    pesan('Memproses…');
+    google.script.run.withFailureHandler(e => pesan(e.message)).withSuccessHandler(list => {
+      pesan(sukses);
+      galeri.replaceChildren(...list.map(f => el('p', {}, el('a', {href: f.url, target: '_blank', style: 'color:#ff5'},
+        el('img', {src: f.gambar, alt: '', style: 'display:block;max-width:100%'}), f.nama))));
+    })[fn](...args);
+  };
+  const unggah = async () => {
+    if (!file.files[0]) return pesan('Pilih foto dulu.');
+    try {
+      // perkecil foto agar cepat diunggah
+      const img = await createImageBitmap(file.files[0]);
+      const skala = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = el('canvas', {width: img.width * skala, height: img.height * skala});
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      panggil('unggahFoto', [pin, judul.value, c.toDataURL('image/jpeg', 0.8).split(',')[1]], 'Foto tersimpan.');
+    } catch (e) { pesan('Foto tidak bisa dibaca. Pakai JPG atau PNG.'); }
+  };
+  tambah(judul, file, tombol('Unggah foto', unggah), galeri);
+  panggil('daftarFoto', [pin], '');
+}
+let profilIdx = 0;
+function Profil(tambah) {
+  if (!data.Anggota.length) return tambah(el('p', {textContent: 'Belum ada anggota.'}));
+  if (profilIdx >= data.Anggota.length) profilIdx = 0;
+  const sel = pilih(data.Anggota.map((a, i) => [i, a[0] + ' (' + a[1] + ')']), profilIdx);
+  sel.onchange = () => { profilIdx = Number(sel.value); gambar(); };
+  const [n, k, wa, jab, lahir, gabung, cat] = data.Anggota[profilIdx];
+  const absen = data.Absensi.filter(r => r[1] === n);
+  const hitung = s => absen.filter(r => r[2] === s).length;
+  const hadir = absen.length ? hitung('H') / absen.length * 100 : 0;
+  const total = data.Nilai.filter(r => r[1] === n).reduce((s, r) => s + Number(r[2]), 0);
+  const tugas = data.Tugas.length ? total / data.Tugas.length : 0;
+  const kas = data.Kas.filter(r => r[1] === n).reduce((s, r) => s + r[2], 0);
+  const info = (a, b) => baris(a, el('span', {textContent: b || '-', style: 'white-space:pre-wrap;text-align:right'}));
+  const jabI = input('text', 'Jabatan (Ketua, Sekretaris, dll)'); jabI.value = jab || '';
+  const lahirI = input('date'); lahirI.value = lahir || '';
+  const gabungI = input('number', 'Tahun bergabung'); gabungI.value = gabung || '';
+  const catI = el('textarea', {rows: 4, placeholder: 'Catatan pembina'}); catI.value = cat || '';
+  tambah(sel, el('h2', {textContent: n + ' (' + k + ')'}),
+    info('Jabatan', jab), info('WA orang tua', wa), info('Tanggal lahir', lahir), info('Bergabung', gabung),
+    info('Kehadiran', Math.round(hadir) + '% (H ' + hitung('H') + ', I ' + hitung('I') + ', S ' + hitung('S') + ', A ' + hitung('A') + ')'),
+    info('Rata-rata tugas', String(Math.round(tugas))), info('Nilai akhir', String(Math.round(tugas * 0.6 + hadir * 0.4))),
+    info('Kas dibayar', 'Rp' + kas.toLocaleString('id-ID')), info('Catatan', cat),
+    el('h2', {textContent: 'Ubah profil'}), jabI, el('div', {textContent: 'Tanggal lahir'}), lahirI, gabungI, catI,
+    tombol('Simpan profil', () => server('ubahProfil', [pin, profilIdx, [n, k],
+      {jabatan: jabI.value, lahir: lahirI.value, gabung: gabungI.value, catatan: catI.value}], 'Tersimpan.')));
+}
+
+function Laporan(tambah) {
+  const tgl = input('date'); tgl.value = hariIni();
+  const pelatih = input('text', 'Nama pelatih'), kegiatan = input('text', 'Nama kegiatan');
+  const desk = el('textarea', {rows: 5, placeholder: 'Deskripsi kegiatan'});
+  let edit = -1;
+  const simpan = tombol('Simpan laporan', () => {
+    const d = {tanggal: tgl.value, pelatih: pelatih.value, kegiatan: kegiatan.value, deskripsi: desk.value};
+    if (edit < 0) return kirim('laporan', d);
+    const r = data.Laporan[edit];
+    server('ubah', [pin, 'laporan', edit, [r[0], r[1]], d], 'Tersimpan.');
+  });
+  const batal = tombol('Batal edit', gambar); batal.hidden = true;
+  tambah(tgl, pelatih, kegiatan, desk,
+    simpan, batal,
+    ...data.Laporan.map((r, i) => [r, i]).sort((a, b) => b[0][0].localeCompare(a[0][0])).map(([[t, hari, p, k, d], i]) =>
+      el('div', {className: 'baris', style: 'display:block;white-space:pre-wrap'},
+        el('strong', {textContent: k}), el('div', {textContent: hari + ', ' + t + ' | Pelatih: ' + p}), el('div', {textContent: d}),
+        tombol('Edit', () => { edit = i; tgl.value = t; pelatih.value = p; kegiatan.value = k; desk.value = d; simpan.textContent = 'Simpan perubahan'; batal.hidden = false; scrollTo(0, 0); }),
+        ' ', hapusBtn('laporan', i, [t, hari]))));
+}
+</script>
+</body>
+</html>
